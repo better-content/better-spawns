@@ -11,12 +11,12 @@ import net.minecraftforge.eventbus.api.IEventBus
 import net.minecraftforge.registries.DeferredRegister
 import net.minecraftforge.registries.ForgeRegistries
 
-/** Same native appearance/properties/ambient particles, but a distinct physics identity. */
+/** Crying-obsidian visuals and blast resistance; survival players cannot mine the marker. */
 object RespawnMarker {
     private val blocks = DeferredRegister.create(ForgeRegistries.BLOCKS, ClassSelectorMod.MOD_ID)
     private val items = DeferredRegister.create(ForgeRegistries.ITEMS, ClassSelectorMod.MOD_ID)
     val BLOCK = blocks.register<Block>("respawn_marker") {
-        CryingObsidianBlock(BlockBehaviour.Properties.copy(Blocks.CRYING_OBSIDIAN))
+        CryingObsidianBlock(BlockBehaviour.Properties.copy(Blocks.CRYING_OBSIDIAN).destroyTime(-1.0f))
     }
     val ITEM = items.register("respawn_marker") { BlockItem(BLOCK.get(), Item.Properties()) }
 

@@ -71,9 +71,11 @@ object PersonalRespawnEvents {
     fun onServerTick(event: TickEvent.ServerTickEvent) {
         if (event.phase != TickEvent.Phase.END) return
         RespawnTaskScheduler.tick(event.server)
+        if (event.server.tickCount % 3 == 0) PersonalRespawnService.showActiveMarkers(event.server)
         if (event.server.tickCount % 20 == 0) {
             OnboardingVisibilitySync.sync(event.server)
             RecoveryRecordData.get(event.server).retireEmpty(event.server)
+            MarkerRetirements.get(event.server).process(event.server)
         }
     }
 

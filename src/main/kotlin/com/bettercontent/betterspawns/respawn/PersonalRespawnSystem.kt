@@ -45,6 +45,7 @@ data class PersonalRespawnPoint(val dim: String, val x: Int, val y: Int, val z: 
 data class PreparedRespawnPoint(val point: PersonalRespawnPoint, val sitePrepared: Boolean, val locationAdjusted: Boolean)
 
 object PersonalRespawnService {
+    private const val PREVIOUS_POINT = "better_spawns:previous_marker"
     private const val RESELECT_SPAWN_TAG = "better_spawns:reselect_spawn"
     private const val RESPAWN_DIM_TAG = "better_spawns:respawn_dim"
     private const val RESPAWN_X_TAG = "better_spawns:respawn_x"
@@ -61,6 +62,21 @@ object PersonalRespawnService {
         return setRespawnPoint(player, point).point
     }
 
+    /** Derive the cue from current assignments; a leftover or hand-placed marker is not active. */
+    fun showActiveMarkers(server: MinecraftServer) {
+        if (!ClassSelectorScope.isActiveIn(server)) return
+        val points = server.playerList.players.mapNotNull(::getRespawnPoint).distinct()
+        for (point in points) {
+            val level = resolveLevel(server, point.dim) ?: continue
+            val base = BlockPos(point.x, point.y - 1, point.z)
+            if (!level.hasChunkAt(base) || !level.getBlockState(base).`is`(RespawnMarker.BLOCK.get())) continue
+            // Walk one narrow column in half-block steps; overlapping sparks leave a rising trail.
+            val height = (level.gameTime / 3 % 16) * 0.5
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.END_ROD,
+                point.x + 0.5, point.y + height, point.z + 0.5, 0, 0.0, 0.012, 0.0, 1.0)
+        }
+    }
+
     fun hasRespawnPoint(player: ServerPlayer): Boolean =
         player.persistentData.contains(RESPAWN_DIM_TAG) &&
             player.persistentData.contains(RESPAWN_X_TAG) &&
@@ -68,13 +84,17 @@ object PersonalRespawnService {
             player.persistentData.contains(RESPAWN_Z_TAG)
 
     fun getRespawnPoint(player: ServerPlayer): PersonalRespawnPoint? {
-        if (!hasRespawnPoint(player)) return null
-        return PersonalRespawnPoint(
-            dim = player.persistentData.getString(RESPAWN_DIM_TAG),
-            x = player.persistentData.getInt(RESPAWN_X_TAG),
-            y = player.persistentData.getInt(RESPAWN_Y_TAG),
-            z = player.persistentData.getInt(RESPAWN_Z_TAG)
-        )
+        return readPoint(player.persistentData)
+    }
+
+    internal fun retainedMarker(data: net.minecraft.nbt.CompoundTag): PersonalRespawnPoint? =
+        readPoint(data) ?: readPoint(data.getCompound(PREVIOUS_POINT))
+
+    private fun readPoint(data: net.minecraft.nbt.CompoundTag): PersonalRespawnPoint? {
+        if (!data.contains(RESPAWN_DIM_TAG) || !data.contains(RESPAWN_X_TAG) ||
+            !data.contains(RESPAWN_Y_TAG) || !data.contains(RESPAWN_Z_TAG)) return null
+        return PersonalRespawnPoint(data.getString(RESPAWN_DIM_TAG), data.getInt(RESPAWN_X_TAG),
+            data.getInt(RESPAWN_Y_TAG), data.getInt(RESPAWN_Z_TAG))
     }
 
     fun setRespawnPoint(player: ServerPlayer, point: PersonalRespawnPoint): PreparedRespawnPoint {
@@ -102,7 +122,10 @@ object PersonalRespawnService {
         val feet = BlockPos(approved.point.x, approved.point.y, approved.point.z)
         check(hasStableBase(level, feet)) { "Approved respawn site lost its supporting block before commit" }
         val prepared = approved.copy(sitePrepared = prepareRespawnSite(level, feet))
+        val old = retainedMarker(player.persistentData)
         saveRespawnPoint(player, prepared.point)
+        player.persistentData.remove(PREVIOUS_POINT)
+        if (old != null && old != prepared.point) MarkerRetirements.get(player.server).enqueue(old)
         return prepared
     }
 
@@ -121,6 +144,12 @@ object PersonalRespawnService {
         // shared-spawn entry. Resolve the destination before clearing the saved spawn.
         val destination = previousSpawn?.let { resolveLevel(player.server, it.dim) }
         if (previousSpawn != null && destination == null) return false
+        (getRespawnPoint(player) ?: previousSpawn)?.let { old ->
+            player.persistentData.put(PREVIOUS_POINT, net.minecraft.nbt.CompoundTag().apply {
+                putString(RESPAWN_DIM_TAG, old.dim); putInt(RESPAWN_X_TAG, old.x)
+                putInt(RESPAWN_Y_TAG, old.y); putInt(RESPAWN_Z_TAG, old.z)
+            })
+        }
         clearRespawnPoint(player)
         player.persistentData.putBoolean(RESELECT_SPAWN_TAG, true)
         player.setGameMode(GameType.SPECTATOR)
@@ -173,6 +202,7 @@ object PersonalRespawnService {
     }
 
     fun copyRespawnPoint(from: ServerPlayer, to: ServerPlayer) {
+        from.persistentData.get(PREVIOUS_POINT)?.let { to.persistentData.put(PREVIOUS_POINT, it.copy()) }
         val point = getRespawnPoint(from) ?: return
         saveRespawnPoint(to, point)
     }
@@ -354,7 +384,7 @@ object PersonalRespawnService {
         server.commands.performPrefixedCommand(source, command)
     }
 
-    private fun resolveLevel(server: MinecraftServer, dimensionId: String): ServerLevel? {
+    internal fun resolveLevel(server: MinecraftServer, dimensionId: String): ServerLevel? {
         val location = ResourceLocation.tryParse(dimensionId) ?: return null
         val key = ResourceKey.create(Registries.DIMENSION, location)
         return server.getLevel(key)

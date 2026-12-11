@@ -324,18 +324,19 @@ object BetterSpawnsGameTests {
 
     @JvmStatic
     @GameTest(template = "empty")
-    fun markerCopiesVanillaPropertiesAndRequiresDiamondPickaxe(helper: GameTestHelper) {
+    fun markerRetainsVanillaVisualsButCannotBeMined(helper: GameTestHelper) {
         val marker = RespawnMarker.BLOCK.get().defaultBlockState()
         val vanilla = Blocks.CRYING_OBSIDIAN.defaultBlockState()
         val pos = helper.absolutePos(BlockPos(1, 1, 1))
         helper.assertTrue(marker.lightEmission == vanilla.lightEmission, "Marker must retain crying-obsidian light")
-        helper.assertTrue(marker.getDestroySpeed(helper.level, pos) == vanilla.getDestroySpeed(helper.level, pos), "Marker hardness must match vanilla")
+        helper.assertTrue(marker.getDestroySpeed(helper.level, pos) == -1f, "Marker must be unbreakable in survival")
+        helper.assertTrue(vanilla.getDestroySpeed(helper.level, pos) > 0f, "Retired crying obsidian must remain mineable")
         helper.assertTrue(marker.requiresCorrectToolForDrops(), "Marker must require the appropriate tool")
         helper.assertFalse(net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_PICKAXE).isCorrectToolForDrops(marker), "Iron pickaxe must not harvest marker")
-        helper.assertTrue(net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND_PICKAXE).isCorrectToolForDrops(marker), "Diamond pickaxe must harvest marker")
+        helper.assertTrue(net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND_PICKAXE).isCorrectToolForDrops(marker), "Diamond pickaxe must still match the tool tag (not override unbreakable hardness)")
         helper.assertTrue(RespawnMarker.BLOCK.get() is net.minecraft.world.level.block.CryingObsidianBlock, "Native particle behavior must be inherited")
         val drops = net.minecraft.world.level.block.Block.getDrops(marker, helper.level, pos, null, null, net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND_PICKAXE))
-        helper.assertTrue(drops.size == 1 && drops.single().`is`(RespawnMarker.ITEM.get()), "Marker must drop itself")
+        helper.assertTrue(drops.isEmpty(), "Marker must not yield a movable physics-exempt block")
         helper.succeed()
     }
 

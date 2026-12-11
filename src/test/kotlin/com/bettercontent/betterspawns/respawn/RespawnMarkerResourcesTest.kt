@@ -13,12 +13,11 @@ class RespawnMarkerResourcesTest {
     private fun json(path: String) = JsonParser.parseString(Files.readString(resources.resolve(path))).asJsonObject
 
     @Test
-    fun markerUsesVanillaModelsAndHasSelfLootWithoutRecipe() {
+    fun markerUsesVanillaModelsWithoutLootOrRecipe() {
         assertEquals("minecraft:block/crying_obsidian", json("assets/better_spawns/blockstates/respawn_marker.json")
             .getAsJsonObject("variants").getAsJsonObject("").get("model").asString)
         assertEquals("minecraft:block/crying_obsidian", json("assets/better_spawns/models/item/respawn_marker.json").get("parent").asString)
-        assertEquals("better_spawns:respawn_marker", json("data/better_spawns/loot_tables/blocks/respawn_marker.json")
-            .getAsJsonArray("pools")[0].asJsonObject.getAsJsonArray("entries")[0].asJsonObject.get("name").asString)
+        assertEquals(0, json("data/better_spawns/loot_tables/blocks/respawn_marker.json").getAsJsonArray("pools").size())
         for (tag in listOf("mineable/pickaxe", "needs_diamond_tool")) {
             val data = json("data/minecraft/tags/blocks/$tag.json")
             assertFalse(data.get("replace").asBoolean)
